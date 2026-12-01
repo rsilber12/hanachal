@@ -4,9 +4,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- Lead source tracking (must load first) -->
+    <script src="js/lead-tracking.js"></script>
+
+    <!-- Google Tag Manager -->
+    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+    })(window,document,'script','dataLayer','GTM-52QMRBJL');</script>
+    <!-- End Google Tag Manager -->
     <title>Hanachal</title>
     <link rel="icon" href="images/favicon.png" type="image/png"/>
 
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/intl-tel-input@25.15.1/build/css/intlTelInput.min.css">
     <link rel="stylesheet" href="./css/style.css">
     <link rel="stylesheet" href="./css/responsive.css">
 
@@ -19,6 +31,11 @@
 </head>
 
 <body class="scroll-body home-page" id="top">
+
+    <!-- Google Tag Manager (noscript) -->
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-52QMRBJL"
+    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+    <!-- End Google Tag Manager (noscript) -->
     <div class="overflow-hidden">
         <nav class="navbar navbar1 navbar-expand-lg navbar-light">
             <div class="container">
@@ -280,6 +297,7 @@
                                         <button type="submit" class="btn btn1" id="submitBtn">Submit</button>
                                     </div>
                                 </div>
+                                <p class="form-consent">By submitting this form, you agree to our <a href="privacy.html">Privacy Policy</a>.</p>
                             </form>
                         </div>
                     </div>
@@ -320,6 +338,7 @@
                             <a href="tour.html" class="nav-link">Take a tour</a>
                             <a href="https://news.hanachalresidences.com/" class="nav-link">News</a>
                             <a href="contact.html" class="nav-link">Contact</a>
+                            <a href="privacy.html" class="nav-link">Privacy Policy</a>
                         </ul>
                     </div>
                     <div class="col-lg-2 col-md-4 col-12 mt-4 mt-md-0">
@@ -334,7 +353,8 @@
                                 <div id="result"></div>
                                 <button type="submit" class="btn btn1 btn3 mt-2 px-3 py-1" style="
                                     min-width: auto;
-                                ">Submit</button>
+                                ">Stay updated</button>
+                                <p class="form-consent mt-2 mb-0">By subscribing, you agree to our <a href="privacy.html">Privacy Policy</a>.</p>
                             </div>
                         </form>
                     </div>
@@ -351,6 +371,7 @@
     <script src="https://unpkg.com/aos@2.3.0/dist/aos.js"></script>
     <script src="js/script.js"></script>
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/intl-tel-input@25.15.1/build/js/intlTelInput.min.js"></script>
     <script src="js/contact.js"></script>
 
 </body>

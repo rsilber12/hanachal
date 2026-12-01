@@ -1,9 +1,22 @@
 $(document).ready(function () {
     const CONTACT_FORM_ENDPOINT = "https://hook.eu2.make.com/j1ducn9zd7aarqwm1jizbt898d2urrwd";
     const NEWSLETTER_ENDPOINT = "https://hook.eu2.make.com/y3rrgfgj8pwholbg2v8i3ldjdj3wg5e2";
+    const PHONE_NUMBER_TYPES = ["MOBILE", "FIXED_LINE", "FIXED_LINE_OR_MOBILE"];
+    const PHONE_UTILS_URL = "https://cdn.jsdelivr.net/npm/intl-tel-input@25.15.1/build/js/utils.js";
 
     const successMessage = "Thank you for your interest in Hanachal Residences. We've received your submission and our team will be in touch shortly.";
     const newsletterSuccessMessage = "Thank you for subscribing to HaNachal email newsletter";
+
+    const ATTRIBUTION_KEYS = [
+        "first_utm_source", "first_utm_medium", "first_utm_campaign", "first_utm_term", "first_utm_content", "first_utm_id",
+        "first_campaign_code", "first_channel", "first_referrer", "first_landing_page", "first_touch_at",
+        "last_utm_source", "last_utm_medium", "last_utm_campaign", "last_utm_term", "last_utm_content", "last_utm_id",
+        "last_campaign_code", "last_channel", "last_referrer", "last_landing_page", "last_touch_at",
+        "gclid", "gbraid", "wbraid", "fbclid", "ttclid", "msclkid",
+        "lead_source"
+    ];
+
+    /* ---------- success popup ---------- */
 
     function ensureSuccessPopup() {
         if ($("#hanachalSuccessPopup").length) {
@@ -43,6 +56,8 @@ $(document).ready(function () {
         $("#hanachalSuccessPopup").removeClass("is-visible").css("display", "none");
     }
 
+    /* ---------- helpers ---------- */
+
     function isValidEmail(email) {
         return /^\S+@\S+\.\S+$/.test(email);
     }
@@ -62,14 +77,15 @@ $(document).ready(function () {
             return null;
         }
 
-        return new bootstrap.Modal(loaderEl);
+        return bootstrap.Modal.getOrCreateInstance(loaderEl);
     }
 
     function submitToMake(endpoint, data) {
         const payload = new URLSearchParams();
 
         Object.keys(data).forEach(function (key) {
-            payload.append(key, data[key]);
+            const value = data[key];
+            payload.append(key, value === undefined || value === null ? "" : String(value));
         });
 
         return fetch(endpoint, {
@@ -79,42 +95,244 @@ $(document).ready(function () {
         });
     }
 
-    function ensureCountryCodeField() {
-        const phoneField = $("#phone");
+    function createLeadId() {
+        try {
+            if (window.crypto && typeof window.crypto.randomUUID === "function") {
+                return window.crypto.randomUUID();
+            }
+        } catch (e) {
+            /* fall through */
+        }
 
-        if (!phoneField.length || $("#country_code").length) {
+        return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+            const r = Math.random() * 16 | 0;
+            const v = c === "x" ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    function getDeviceType() {
+        const ua = navigator.userAgent || "";
+
+        if (/iPad|Tablet|PlayBook|Silk/i.test(ua) ||
+            (/Android/i.test(ua) && !/Mobile/i.test(ua)) ||
+            (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1)) {
+            return "tablet";
+        }
+
+        if (/Mobi|Android|iPhone|iPod|Windows Phone/i.test(ua)) {
+            return "mobile";
+        }
+
+        return "desktop";
+    }
+
+    function getAttribution() {
+        let data = {};
+
+        try {
+            if (window.HanachalTracking && typeof window.HanachalTracking.getAttribution === "function") {
+                data = window.HanachalTracking.getAttribution() || {};
+            }
+        } catch (e) {
+            data = {};
+        }
+
+        const out = {};
+
+        ATTRIBUTION_KEYS.forEach(function (key) {
+            out[key] = data[key] ? String(data[key]) : "";
+        });
+
+        return out;
+    }
+
+    function getContext(leadId) {
+        return {
+            lead_id: leadId,
+            page_url: window.location.href,
+            page_title: document.title || "",
+            device_type: getDeviceType(),
+            browser_language: navigator.language || ""
+        };
+    }
+
+    function pushLeadEvent(data) {
+        try {
+            window.dataLayer = window.dataLayer || [];
+            window.dataLayer.push(data);
+        } catch (e) {
+            /* analytics must never break the form */
+        }
+    }
+
+    /* ---------- international phone input ---------- */
+
+    let iti = null;
+    const phoneInput = document.getElementById("phone");
+
+    function initPhoneInput() {
+        if (!phoneInput) {
             return;
         }
 
-        const phoneGroup = phoneField.closest(".mb-3");
-        const phoneError = $("#phone_error").detach();
+        phoneInput.setAttribute("type", "tel");
+        phoneInput.setAttribute("inputmode", "tel");
+        phoneInput.setAttribute("autocomplete", "tel");
+        phoneInput.setAttribute("placeholder", "Phone Number");
 
-        phoneField
-            .detach()
-            .attr("placeholder", "Phone Number");
+        phoneInput.setAttribute("maxlength", "25");
 
-        phoneGroup
-            .addClass("hanachal-phone-field-group")
-            .empty()
-            .append(
-                '<div class="hanachal-phone-row">' +
-                    '<div class="hanachal-country-code-field">' +
-                        '<input type="text" name="country_code" id="country_code" class="form-control" placeholder="Country Code" value="+" inputmode="tel" autocomplete="tel-country-code" required>' +
-                        '<small class="text-danger error" id="country_code_error"></small>' +
-                    '</div>' +
-                    '<div class="hanachal-phone-number-field"></div>' +
-                '</div>'
-            );
+        // Digits only (plus the usual phone separators). Letters and other characters are removed as they are typed or pasted.
+        // We don't use the library's strictMode, because it silently cuts long input (e.g. "972501234567") into a different, wrong number.
+        phoneInput.addEventListener("input", function () {
+            const cleaned = phoneInput.value.replace(/[^\d\s()+\-.]/g, "");
 
-        phoneGroup.find(".hanachal-phone-number-field").append(phoneField, phoneError);
+            if (cleaned !== phoneInput.value) {
+                phoneInput.value = cleaned;
+            }
+        });
+
+        if (typeof window.intlTelInput !== "function") {
+            return;
+        }
+
+        try {
+            iti = window.intlTelInput(phoneInput, {
+                initialCountry: "il",
+                countryOrder: ["il", "us", "gb", "fr", "ca"],
+                separateDialCode: true,
+                strictMode: false,
+                validationNumberTypes: PHONE_NUMBER_TYPES, // accept mobile AND landline numbers (the default accepts mobile only)
+                autoPlaceholder: "off",
+                loadUtils: function () {
+                    return import(PHONE_UTILS_URL);
+                }
+            });
+        } catch (e) {
+            iti = null;
+        }
     }
 
-    ensureCountryCodeField();
+    initPhoneInput();
 
-    $("#country_code").on("focus input", function () {
-        const digits = $(this).val().replace(/\D/g, "");
-        $(this).val("+" + digits);
-    });
+    function waitForPhoneUtils() {
+        if (!iti || !iti.promise) {
+            return Promise.resolve();
+        }
+
+        return Promise.race([
+            iti.promise.catch(function () {}),
+            new Promise(function (resolve) { setTimeout(resolve, 4000); })
+        ]);
+    }
+
+    function getUtils() {
+        return window.intlTelInput && window.intlTelInput.utils ? window.intlTelInput.utils : null;
+    }
+
+    // Returns { valid, country_code, phone, full_phone, phone_country, phone_national_format, phone_verified }
+    // phone_verified = "yes" when the number is in a range that is actually assigned in that country (Google
+    // libphonenumber data); "no" means it has a valid mobile shape and was accepted, but is worth a quick check.
+    function resolvePhone() {
+        const raw = (phoneInput ? phoneInput.value : "").trim();
+        const digits = raw.replace(/\D/g, "");
+        const utils = getUtils();
+
+        if (!digits) {
+            return { valid: false, empty: true };
+        }
+
+        if (iti && utils) {
+            // Accept a number when it is a real, assigned number in that country (precise check, mobile or landline),
+            // or when it has exactly the right shape for a mobile number there. This blocks duplicated country codes,
+            // missing/extra digits and letters, without rejecting a genuine new mobile range the data doesn't know yet.
+            const isAcceptable = function (number, iso2) {
+                return !!(utils.isValidNumber(number, iso2, PHONE_NUMBER_TYPES) ||
+                    utils.isPossibleNumber(number, iso2, ["MOBILE"]));
+            };
+            const selectedIso2 = function () {
+                return (iti.getSelectedCountryData() || {}).iso2;
+            };
+
+            let valid = isAcceptable(iti.getNumber(), selectedIso2());
+
+            if (!valid) {
+                const dialCode = (iti.getSelectedCountryData() || {}).dialCode || "";
+                const candidates = [];
+
+                // User typed the country code without "+", e.g. 972501234567
+                if (raw.charAt(0) !== "+" && dialCode && digits.indexOf(dialCode) === 0) {
+                    candidates.push("+" + digits);
+                }
+
+                // User typed country code + national leading 0, e.g. +972 050-123-4567
+                if (dialCode && digits.indexOf(dialCode + "0") === 0) {
+                    candidates.push("+" + dialCode + digits.substring(dialCode.length + 1));
+                }
+
+                for (let i = 0; i < candidates.length; i++) {
+                    if (isAcceptable(candidates[i], selectedIso2())) {
+                        iti.setNumber(candidates[i]);
+                        valid = isAcceptable(iti.getNumber(), selectedIso2());
+
+                        if (valid) {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!valid) {
+                return { valid: false };
+            }
+
+            const e164 = iti.getNumber(utils.numberFormat.E164);
+            const country = iti.getSelectedCountryData() || {};
+            const dial = String(country.dialCode || "");
+
+            if (!dial || e164.indexOf("+" + dial) !== 0) {
+                return { valid: false };
+            }
+
+            return {
+                valid: true,
+                country_code: "+" + dial,
+                phone: e164.substring(dial.length + 1),
+                full_phone: e164,
+                phone_country: String(country.iso2 || "").toUpperCase(),
+                phone_national_format: iti.getNumber(utils.numberFormat.NATIONAL) || "",
+                phone_verified: utils.isValidNumber(e164, country.iso2, PHONE_NUMBER_TYPES) ? "yes" : "no"
+            };
+        }
+
+        // Fallback if the validation library could not load: basic sanity checks only.
+        const fallbackCountry = iti ? (iti.getSelectedCountryData() || {}) : { dialCode: "972", iso2: "il" };
+        const fallbackDial = String(fallbackCountry.dialCode || "972");
+        let national = digits;
+
+        if (raw.charAt(0) === "+" || national.indexOf(fallbackDial) === 0 && national.length > 10) {
+            national = national.substring(fallbackDial.length);
+        }
+
+        national = national.replace(/^0+/, "");
+
+        if (national.length < 6 || national.length > 13) {
+            return { valid: false };
+        }
+
+        return {
+            valid: true,
+            country_code: "+" + fallbackDial,
+            phone: national,
+            full_phone: "+" + fallbackDial + national,
+            phone_country: String(fallbackCountry.iso2 || "").toUpperCase(),
+            phone_national_format: "",
+            phone_verified: "no"
+        };
+    }
+
+    /* ---------- newsletter name field (pages that don't have it in the HTML) ---------- */
 
     function ensureNewsletterNameField() {
         const newsletterEmail = $("#newsletterForm #email_id");
@@ -133,113 +351,156 @@ $(document).ready(function () {
 
     ensureNewsletterNameField();
 
+    /* ---------- contact form ---------- */
+
+    let contactSubmitting = false;
+
     $("#contact_form").submit(function (e) {
         e.preventDefault();
+
+        if (contactSubmitting) {
+            return false;
+        }
 
         $(".error").html("");
         $("#responseMsg").html("");
 
-        let first_name = $("#first_name").val().trim();
-        let last_name = $("#last_name").val().trim();
-        let country_code = $("#country_code").val().trim();
-        let phone = $("#phone").val().trim();
-        let email = $("#email").val().trim();
-        let msg = $("#msg").val().trim();
-        let news = $("#formCheckDefault").is(":checked") ? "Yes" : "No";
-        let valid = true;
+        const first_name = $("#first_name").val().trim();
+        const last_name = $("#last_name").val().trim();
+        const email = $("#email").val().trim();
+        const msg = $("#msg").val().trim();
+        const news = $("#formCheckDefault").is(":checked") ? "Yes" : "No";
 
-        if (first_name == "") {
-            $("#first_name_error").html("First name is required");
-            valid = false;
-        }
+        contactSubmitting = true;
 
-        if (last_name == "") {
-            $("#last_name_error").html("Last name is required");
-            valid = false;
-        }
+        waitForPhoneUtils().then(function () {
+            let valid = true;
+            const phoneResult = resolvePhone();
 
-        if (country_code && country_code.charAt(0) !== "+") {
-            country_code = "+" + country_code.replace(/\D/g, "");
-            $("#country_code").val(country_code);
-        }
+            if (first_name == "") {
+                $("#first_name_error").html("First name is required");
+                valid = false;
+            }
 
-        if (country_code == "" || country_code == "+") {
-            $("#country_code_error").html("Country code is required");
-            valid = false;
-        } else if (!/^\+[0-9]+$/.test(country_code)) {
-            $("#country_code_error").html("Enter valid country code, for example +1");
-            valid = false;
-        }
+            if (last_name == "") {
+                $("#last_name_error").html("Last name is required");
+                valid = false;
+            }
 
-        if (phone == "") {
-            $("#phone_error").html("Phone number is required");
-            valid = false;
-        } else if (!/^[0-9]+$/.test(phone)) {
-            $("#phone_error").html("Enter numbers only");
-            valid = false;
-        }
+            if (phoneResult.empty) {
+                $("#phone_error").html("Phone number is required");
+                valid = false;
+            } else if (!phoneResult.valid) {
+                $("#phone_error").html("Please enter a valid phone number");
+                valid = false;
+            }
 
-        if (email == "") {
-            $("#email_error").html("Email is required");
-            valid = false;
-        } else if (!isValidEmail(email)) {
-            $("#email_error").html("Enter valid email address");
-            valid = false;
-        }
+            if (email == "") {
+                $("#email_error").html("Email is required");
+                valid = false;
+            } else if (!isValidEmail(email)) {
+                $("#email_error").html("Enter valid email address");
+                valid = false;
+            }
 
-        if (!valid) {
-            return false;
-        }
+            if (!valid) {
+                contactSubmitting = false;
+                return;
+            }
 
-        const loader = getLoader();
+            const loader = getLoader();
 
-        if (loader) {
-            loader.show();
-        }
+            if (loader) {
+                loader.show();
+            }
 
-        const contactSubmittedAt = new Date().toISOString();
+            const contactSubmittedAt = new Date().toISOString();
+            const leadId = createLeadId();
+            const attribution = getAttribution();
+            const context = getContext(leadId);
 
-        submitToMake(CONTACT_FORM_ENDPOINT, {
-            form_type: "contact_inquiry",
-            first_name: first_name,
-            last_name: last_name,
-            country_code: country_code,
-            phone: phone,
-            full_phone: country_code + phone,
-            email: email,
-            message: msg,
-            newsletter_preference: news,
-            source_page: window.location.href,
-            submitted_at: contactSubmittedAt
-        }).then(function () {
-            if (news == "Yes") {
-                submitToMake(NEWSLETTER_ENDPOINT, {
-                    form_type: "contact_newsletter_opt_in",
-                    email: email,
-                    first_name: first_name,
-                    last_name: last_name,
-                    country_code: country_code,
-                    phone: phone,
-                    full_phone: country_code + phone,
-                    source_page: window.location.href,
-                    submitted_at: contactSubmittedAt
+            const contactPayload = Object.assign({
+                form_type: "contact_inquiry",
+                first_name: first_name,
+                last_name: last_name,
+                country_code: phoneResult.country_code,
+                phone: phoneResult.phone,
+                full_phone: phoneResult.full_phone,
+                email: email,
+                message: msg,
+                newsletter_preference: news,
+                source_page: window.location.href,
+                submitted_at: contactSubmittedAt,
+                phone_country: phoneResult.phone_country,
+                phone_national_format: phoneResult.phone_national_format,
+                phone_verified: phoneResult.phone_verified
+            }, context, attribution);
+
+            submitToMake(CONTACT_FORM_ENDPOINT, contactPayload).then(function () {
+                if (news == "Yes") {
+                    submitToMake(NEWSLETTER_ENDPOINT, Object.assign({
+                        form_type: "contact_newsletter_opt_in",
+                        email: email,
+                        first_name: first_name,
+                        last_name: last_name,
+                        country_code: phoneResult.country_code,
+                        phone: phoneResult.phone,
+                        full_phone: phoneResult.full_phone,
+                        source_page: window.location.href,
+                        submitted_at: contactSubmittedAt
+                    }, context, attribution)).catch(function () {});
+                }
+
+                pushLeadEvent({
+                    event: "generate_lead",
+                    form_type: "contact_inquiry",
+                    lead_id: leadId,
+                    lead_source: attribution.lead_source,
+                    last_channel: attribution.last_channel,
+                    last_utm_source: attribution.last_utm_source,
+                    last_utm_medium: attribution.last_utm_medium,
+                    last_utm_campaign: attribution.last_utm_campaign,
+                    last_campaign_code: attribution.last_campaign_code,
+                    first_channel: attribution.first_channel,
+                    first_utm_source: attribution.first_utm_source,
+                    first_campaign_code: attribution.first_campaign_code,
+                    gclid: attribution.gclid,
+                    fbclid: attribution.fbclid,
+                    user_data: {
+                        email: email,
+                        phone_number: phoneResult.full_phone,
+                        first_name: first_name,
+                        last_name: last_name
+                    }
                 });
-            }
 
-            if (loader) {
-                loader.hide();
-            }
+                if (loader) {
+                    loader.hide();
+                }
 
-            showSuccessPopup(successMessage);
-            $("#contact_form")[0].reset();
-        }).catch(function () {
-            if (loader) {
-                loader.hide();
-            }
+                showSuccessPopup(successMessage);
+                $("#contact_form")[0].reset();
 
-            showAlert("#responseMsg", "danger", "Something went wrong. Please try again.");
+                if (iti) {
+                    iti.setNumber("");
+                    iti.setCountry("il");
+                }
+
+                contactSubmitting = false;
+            }).catch(function () {
+                if (loader) {
+                    loader.hide();
+                }
+
+                showAlert("#responseMsg", "danger", "Something went wrong. Please try again.");
+                contactSubmitting = false;
+            });
         });
+
+        return false;
     });
+
+    /* ---------- newsletter form ---------- */
 
     $("#newsletterForm").submit(function (e) {
         e.preventDefault();
@@ -264,17 +525,40 @@ $(document).ready(function () {
             return false;
         }
 
-        submitToMake(NEWSLETTER_ENDPOINT, {
+        const leadId = createLeadId();
+        const attribution = getAttribution();
+
+        submitToMake(NEWSLETTER_ENDPOINT, Object.assign({
             form_type: "newsletter_signup",
             full_name: full_name,
             email: email,
             source_page: window.location.href,
             submitted_at: new Date().toISOString()
-        }).then(function () {
+        }, getContext(leadId), attribution)).then(function () {
+            pushLeadEvent({
+                event: "newsletter_signup",
+                form_type: "newsletter_signup",
+                lead_id: leadId,
+                lead_source: attribution.lead_source,
+                last_channel: attribution.last_channel,
+                last_utm_source: attribution.last_utm_source,
+                last_utm_medium: attribution.last_utm_medium,
+                last_utm_campaign: attribution.last_utm_campaign,
+                last_campaign_code: attribution.last_campaign_code,
+                first_channel: attribution.first_channel,
+                first_utm_source: attribution.first_utm_source,
+                first_campaign_code: attribution.first_campaign_code,
+                gclid: attribution.gclid,
+                fbclid: attribution.fbclid,
+                user_data: {
+                    email: email
+                }
+            });
+
             $("#newsletterForm")[0].reset();
             showSuccessPopup(newsletterSuccessMessage);
         }).catch(function () {
-                showInlineError("#result", "Something went wrong. Please try again.");
+            showInlineError("#result", "Something went wrong. Please try again.");
         });
     });
 });
